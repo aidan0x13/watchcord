@@ -350,7 +350,7 @@ struct ImageViewer: View {
     @State private var dragStart: CGSize = .zero
 
     var body: some View {
-        RemoteImage(url: url, maxPixel: 800)
+        RemoteImage(url: url, maxPixel: 800, showsPlaceholderBackground: false)
             .scaleEffect(zoom)
             .offset(offset)
             // An explicit full-size frame centers the image (and its spinner) in the visible area.

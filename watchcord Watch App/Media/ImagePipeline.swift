@@ -122,6 +122,8 @@ struct RemoteImage: View {
     var maxPixel: Int = 320
     var contentMode: ContentMode = .fit
     var placeholderAspect: CGFloat? = nil
+    /// Inline images keep a gray box so layout doesn't jump; full-screen viewers want a bare spinner.
+    var showsPlaceholderBackground = true
 
     @State private var image: DecodedImage?
     @State private var failed = false
@@ -136,13 +138,13 @@ struct RemoteImage: View {
                 } else {
                     frameView(image.frames[0])
                 }
-            } else {
+            } else if showsPlaceholderBackground {
                 Rectangle()
                     .fill(.gray.opacity(0.2))
                     .aspectRatio(placeholderAspect, contentMode: .fit)
-                    .overlay {
-                        if failed { Image(systemName: "photo").foregroundStyle(.secondary) } else { ProgressView() }
-                    }
+                    .overlay { placeholderIcon }
+            } else {
+                placeholderIcon
             }
         }
         .task(id: url) {
@@ -151,6 +153,10 @@ struct RemoteImage: View {
             image = await ImagePipeline.shared.load(url, maxPixel: maxPixel)
             failed = image == nil
         }
+    }
+
+    @ViewBuilder private var placeholderIcon: some View {
+        if failed { Image(systemName: "photo").foregroundStyle(.secondary) } else { ProgressView() }
     }
 
     private func frameView(_ cg: CGImage) -> some View {
