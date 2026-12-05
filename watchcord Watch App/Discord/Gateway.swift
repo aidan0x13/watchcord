@@ -77,6 +77,11 @@ actor FrameDecoder {
         case "CHANNEL_UNREAD_UPDATE": return d(ChannelUnreadPayload.self, data).map(GatewayEvent.channelUnreads)
         case "USER_GUILD_SETTINGS_UPDATE": return d(UserGuildSettings.self, data).map(GatewayEvent.guildSettings)
         case "GUILD_STICKERS_UPDATE": return d(GuildStickersPayload.self, data).map(GatewayEvent.guildStickers)
+        case "PRESENCE_UPDATE": return d(PresencePayload.self, data).map(GatewayEvent.presenceUpdate)
+        case "SESSIONS_REPLACE": return d(LossyArray<SessionInfo>.self, data).map { .sessionsReplace($0.items) }
+        case "RELATIONSHIP_ADD", "RELATIONSHIP_UPDATE": return d(Relationship.self, data).map(GatewayEvent.relationshipUpsert)
+        case "RELATIONSHIP_REMOVE": return d(Relationship.self, data).map { .relationshipRemove($0.id) }
+        case "GUILD_MEMBERS_CHUNK": return d(GuildMembersChunk.self, data).map(GatewayEvent.membersChunk)
         default: return nil
         }
     }
@@ -299,6 +304,14 @@ final class GatewayClient {
     func subscribe(guildId: Snowflake) -> Bool {
         guard state == .connected else { return false }
         send(["op": 37, "d": ["subscriptions": [guildId: ["typing": true, "threads": false, "activities": false]]]])
+        return true
+    }
+
+    /// Asks for specific members' presences (op 8); answered with GUILD_MEMBERS_CHUNK.
+    @discardableResult
+    func requestPresences(guildId: Snowflake, userIds: [Snowflake]) -> Bool {
+        guard state == .connected, !userIds.isEmpty else { return false }
+        send(["op": 8, "d": ["guild_id": [guildId], "user_ids": Array(userIds.prefix(100)), "presences": true]])
         return true
     }
 

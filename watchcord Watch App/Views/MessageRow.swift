@@ -69,14 +69,23 @@ struct MessageRow: View {
                 Text("Original message deleted").font(.caption2).italic().foregroundStyle(.secondary)
             }
             if isGroup && !isMe && startsGroup {
-                HStack(spacing: 4) {
-                    Avatar(url: message.author.avatarURL(size: 32), size: 14)
-                    Text(store.authorName(message))
-                        .font(.caption2.bold())
-                        .foregroundStyle(store.authorColor(message).map(Color.init(rgb:)) ?? .secondary)
-                        .lineLimit(1)
+                NavigationLink(value: AppRoute.profile(ProfileRoute(
+                    userId: message.author.id,
+                    guildId: message.guildId ?? store.guildChannels[message.channelId]?.guildId,
+                    sourceChannel: message.channelId
+                ))) {
+                    HStack(spacing: 4) {
+                        Avatar(url: message.author.avatarURL(size: 32), size: 14)
+                        Text(store.authorName(message))
+                            .font(.caption2.bold())
+                            .foregroundStyle(store.authorColor(message).map(Color.init(rgb:)) ?? .white)
+                            .lineLimit(1)
+                    }
+                    .padding(.horizontal, 4)
+                    .contentShape(Rectangle())
                 }
-                .padding(.horizontal, 4)
+                .buttonStyle(.plain)
+                .accessibilityHint("Opens profile")
             }
 
             MessageBody(message: message, isMe: isMe, revealed: $revealed)
@@ -172,11 +181,27 @@ struct MessageBody: View {
 }
 
 struct TextBubble: View {
-    @Environment(DiscordStore.self) private var store
     let content: String
     let isMe: Bool
     let edited: Bool
     @Binding var revealed: Bool
+
+    var body: some View {
+        MarkdownText(content: content, revealed: revealed, edited: edited)
+            .font(.system(size: 15))
+            .padding(.horizontal, 9)
+            .padding(.vertical, 6)
+            .background(isMe ? Color.blurple : Color.bubbleGray, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+            .onTapGesture { if content.contains("||") { revealed.toggle() } }
+    }
+}
+
+/// Discord markdown rendered as text, quotes and code blocks. Takes its base font from the environment.
+struct MarkdownText: View {
+    @Environment(DiscordStore.self) private var store
+    let content: String
+    var revealed = false
+    var edited = false
 
     var body: some View {
         let ctx = MarkdownRenderer.Context(
@@ -206,11 +231,6 @@ struct TextBubble: View {
                 }
             }
         }
-        .font(.system(size: 15))
-        .padding(.horizontal, 9)
-        .padding(.vertical, 6)
-        .background(isMe ? Color.blurple : Color.bubbleGray, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-        .onTapGesture { if content.contains("||") { revealed.toggle() } }
     }
 }
 

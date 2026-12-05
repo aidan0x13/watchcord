@@ -278,16 +278,16 @@ struct EmbedView: View {
                 if let p = embed.provider?.name { Text(p).font(.system(size: 10)).foregroundStyle(.secondary) }
                 if let a = embed.author?.name { Text(a).font(.system(size: 11, weight: .semibold)) }
                 if let t = embed.title {
-                    Text(t).font(.system(size: 13, weight: .semibold)).foregroundStyle(embed.url != nil ? Color(red: 0, green: 0.66, blue: 0.99) : .primary)
+                    Text(inlineMarkdown(t)).font(.system(size: 13, weight: .semibold))
+                        .foregroundStyle(embed.url != nil ? Color(red: 0, green: 0.66, blue: 0.99) : .primary)
                 }
                 if let d = embed.description, !d.isEmpty {
-                    let ctx = MarkdownRenderer.Context(userName: { store.name(forUserId: $0) }, channelName: { _ in nil }, revealSpoilers: revealed)
-                    Text(MarkdownRenderer.inline(d, ctx: ctx)).font(.system(size: 12)).lineLimit(8)
+                    MarkdownText(content: d, revealed: revealed).font(.system(size: 12)).lineLimit(12)
                 }
-                ForEach(Array((embed.fields ?? []).prefix(6).enumerated()), id: \.offset) { _, f in
-                    VStack(alignment: .leading, spacing: 0) {
-                        Text(f.name).font(.system(size: 11, weight: .semibold))
-                        Text(MarkdownRenderer.plain(f.value)).font(.system(size: 11)).lineLimit(4)
+                ForEach(Array((embed.fields ?? []).prefix(8).enumerated()), id: \.offset) { _, f in
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text(inlineMarkdown(f.name)).font(.system(size: 11, weight: .semibold))
+                        MarkdownText(content: f.value, revealed: revealed).font(.system(size: 11)).lineLimit(6)
                     }
                 }
                 if let media = embed.image ?? (embed.video != nil ? embed.thumbnail : nil) {
@@ -312,6 +312,21 @@ struct EmbedView: View {
         .frame(maxWidth: mediaMaxWidth + 10, alignment: .leading)
         .background(Color.bubbleGray, in: RoundedRectangle(cornerRadius: 8))
         .clipShape(RoundedRectangle(cornerRadius: 8))
+        .onTapGesture { if hasSpoilers { revealed.toggle() } }
+    }
+
+    private var hasSpoilers: Bool {
+        ([embed.description] + (embed.fields ?? []).map(\.value)).contains { $0?.contains("||") == true }
+    }
+
+    private func inlineMarkdown(_ s: String) -> AttributedString {
+        let ctx = MarkdownRenderer.Context(
+            userName: { store.name(forUserId: $0) },
+            channelName: { store.channel($0).map(store.title(for:)) },
+            revealSpoilers: revealed,
+            roleName: { store.roleName($0) }
+        )
+        return MarkdownRenderer.inline(s, ctx: ctx)
     }
 
     private func isPlayable(_ m: EmbedMedia?) -> Bool {

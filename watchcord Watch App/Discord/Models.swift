@@ -445,8 +445,12 @@ nonisolated struct ReadStateEntry: Codable, Hashable, Sendable {
 
 nonisolated struct Relationship: Decodable, Sendable {
     var id: Snowflake
+    var type: Int?
     var nickname: String?
+    var since: String?
     var user: DiscordUser?
+
+    var info: RelationshipInfo? { type.map { RelationshipInfo(type: $0, nickname: nickname, since: since) } }
 }
 
 nonisolated struct ReadyPayload: Decodable, Sendable {
@@ -462,10 +466,16 @@ nonisolated struct ReadyPayload: Decodable, Sendable {
     var mergedMembers: [[GuildMember]]
     var guildOrder: [Snowflake]
     var guildSettings: [UserGuildSettings]
+    var presences: [PresencePayload]
+    var sessions: [SessionInfo]
 
     enum CodingKeys: String, CodingKey {
         case user, sessionId, resumeGatewayUrl, privateChannels, users, readState, relationships
-        case guilds, mergedMembers, userSettings, userGuildSettings
+        case guilds, mergedMembers, userSettings, userGuildSettings, mergedPresences, presences, sessions
+    }
+    private struct MergedPresences: Decodable {
+        var friends: LossyArray<PresencePayload>?
+        var guilds: [LossyArray<PresencePayload>]?
     }
     private struct Versioned: Decodable { var entries: LossyArray<ReadStateEntry> }
     private struct VersionedSettings: Decodable { var entries: LossyArray<UserGuildSettings> }
@@ -489,6 +499,11 @@ nonisolated struct ReadyPayload: Decodable, Sendable {
         guildOrder = folderOrder.isEmpty ? (settings?.guildPositions ?? []) : folderOrder
         if let v = try? c.decode(VersionedSettings.self, forKey: .userGuildSettings) { guildSettings = v.entries.items }
         else { guildSettings = (try? c.decode(LossyArray<UserGuildSettings>.self, forKey: .userGuildSettings))?.items ?? [] }
+        let merged = try? c.decode(MergedPresences.self, forKey: .mergedPresences)
+        let legacy = (try? c.decode(LossyArray<PresencePayload>.self, forKey: .presences))?.items ?? []
+        // Guild presences first so the friend (global) presence wins for the same user.
+        presences = (merged?.guilds ?? []).flatMap(\.items) + (merged?.friends?.items ?? []) + legacy
+        sessions = (try? c.decode(LossyArray<SessionInfo>.self, forKey: .sessions))?.items ?? []
     }
 }
 
@@ -538,6 +553,11 @@ nonisolated enum GatewayEvent: Sendable {
     case channelUnreads(ChannelUnreadPayload)
     case guildSettings(UserGuildSettings)
     case guildStickers(GuildStickersPayload)
+    case presenceUpdate(PresencePayload)
+    case sessionsReplace([SessionInfo])
+    case relationshipUpsert(Relationship)
+    case relationshipRemove(Snowflake)
+    case membersChunk(GuildMembersChunk)
 }
 
 /// Cached on disk so the list shows instantly on launch.
@@ -560,4 +580,5 @@ nonisolated struct StoreSnapshot: Codable, Sendable {
     var guildChannels: [Snowflake: DiscordChannel]?
     var mentionCounts: [Snowflake: Int]?
     var discordMuted: Set<Snowflake>?
+    var relationships: [Snowflake: RelationshipInfo]?
 }

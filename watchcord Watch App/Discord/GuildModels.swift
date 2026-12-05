@@ -212,8 +212,17 @@ nonisolated enum Permission {
 
 /// Value-based routes; mixing these with view-destination links reorders the stack.
 enum AppRoute: Hashable {
-    case servers
     case guild(Snowflake)
+    case profile(ProfileRoute)
+    case groupInfo(Snowflake)
+}
+
+struct ProfileRoute: Hashable {
+    var userId: Snowflake
+    /// Shows that server's nickname, roles and join date.
+    var guildId: Snowflake? = nil
+    /// The chat it was opened from, so "Message" doesn't push a second copy of it.
+    var sourceChannel: Snowflake? = nil
 }
 
 struct ChannelSection: Identifiable {

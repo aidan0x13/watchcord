@@ -2,6 +2,7 @@ import SwiftUI
 
 struct ChannelListView: View {
     @Environment(DiscordStore.self) private var store
+    @Binding var tab: HomeTab
     @State private var search = ""
 
     private var channels: [DiscordChannel] {
@@ -41,7 +42,7 @@ struct ChannelListView: View {
                 }
             }
             ToolbarItem(placement: .topBarTrailing) {
-                NavigationLink(value: AppRoute.servers) { ServersButton() }
+                Button { withAnimation { tab = .servers } } label: { ServersButton() }
             }
         }
     }
@@ -82,6 +83,9 @@ struct ChannelRow: View {
                     if unread && !muted {
                         Circle().fill(.white).frame(width: 8, height: 8).offset(x: -3, y: -1)
                     }
+                }
+                .overlay(alignment: .bottomTrailing) {
+                    if let other = store.dmRecipient(channel) { PresenceDot(status: store.status(other), size: 10) }
                 }
             VStack(alignment: .leading, spacing: 1) {
                 HStack(spacing: 3) {

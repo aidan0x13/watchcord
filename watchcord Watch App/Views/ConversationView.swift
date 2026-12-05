@@ -77,8 +77,22 @@ struct ConversationView: View {
                 }
             )
         }
-        .navigationTitle(title)
+        .navigationTitle { Text(title).foregroundStyle(.white) }
+        .toolbarForegroundStyle(.white, for: .navigationBar)
         .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            if let route = infoRoute, let channel {
+                ToolbarItem(placement: .topBarTrailing) {
+                    NavigationLink(value: route) {
+                        Avatar(url: store.avatarURL(for: channel), group: channel.isGroup, size: 32)
+                            .overlay(alignment: .bottomTrailing) {
+                                if let other = store.dmRecipient(channel) { PresenceDot(status: store.status(other), size: 10) }
+                            }
+                    }
+                    .accessibilityLabel(channel.isGroup ? "Group info" : "View profile")
+                }
+            }
+        }
         .onAppear { store.open(channelId) }
         .onDisappear { store.close(channelId) }
         .sheet(item: $actionTarget, onDismiss: resetComposer) { msg in
@@ -91,6 +105,13 @@ struct ConversationView: View {
             guard let item else { return }
             Task { await sendPhoto(item) }
         }
+    }
+
+    /// DMs open the other person's profile; groups open the member list.
+    private var infoRoute: AppRoute? {
+        guard let channel, channel.isPrivate else { return nil }
+        if channel.isGroup { return .groupInfo(channelId) }
+        return store.dmRecipient(channel).map { .profile(ProfileRoute(userId: $0, sourceChannel: channelId)) }
     }
 
     private var beginning: some View {
@@ -106,13 +127,25 @@ struct ConversationView: View {
                         .multilineTextAlignment(.center).lineLimit(4)
                 }
             } else if let channel {
-                Avatar(url: store.avatarURL(for: channel), group: channel.isGroup, size: 40)
-                Text(store.title(for: channel)).font(.headline).multilineTextAlignment(.center)
+                Group {
+                    if let route = infoRoute {
+                        NavigationLink(value: route) { dmHeader(channel) }.buttonStyle(.plain)
+                    } else {
+                        dmHeader(channel)
+                    }
+                }
                 Text("Start of conversation").font(.caption2).foregroundStyle(.secondary)
             }
         }
         .padding(.vertical, 8)
         .frame(maxWidth: .infinity)
+    }
+
+    private func dmHeader(_ channel: DiscordChannel) -> some View {
+        VStack(spacing: 4) {
+            Avatar(url: store.avatarURL(for: channel), group: channel.isGroup, size: 40)
+            Text(store.title(for: channel)).font(.headline).foregroundStyle(.white).multilineTextAlignment(.center)
+        }
     }
 
     @ViewBuilder private var typingIndicator: some View {

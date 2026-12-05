@@ -228,6 +228,42 @@ nonisolated struct DiscordAPI: Sendable {
         return out
     }
 
+    // MARK: Users
+
+    func profile(_ userId: Snowflake, guildId: Snowflake?) async throws -> UserProfile {
+        var q = [
+            URLQueryItem(name: "with_mutual_guilds", value: "true"),
+            URLQueryItem(name: "with_mutual_friends", value: "true"),
+            URLQueryItem(name: "with_mutual_friends_count", value: "true"),
+        ]
+        if let guildId { q.append(URLQueryItem(name: "guild_id", value: guildId)) }
+        return try discordDecoder.decode(UserProfile.self, from: await send(makeRequest("GET", "/users/\(userId)/profile", query: q)))
+    }
+
+    /// Nil when there's no note (the API answers 404).
+    func note(_ userId: Snowflake) async throws -> String? {
+        struct Note: Decodable { var note: String }
+        do {
+            return try discordDecoder.decode(Note.self, from: await send(makeRequest("GET", "/users/@me/notes/\(userId)"))).note
+        } catch APIError.http(404, _) {
+            return nil
+        }
+    }
+
+    func openDM(_ userId: Snowflake) async throws -> DiscordChannel {
+        try discordDecoder.decode(DiscordChannel.self, from: await send(json("POST", "/users/@me/channels", body: ["recipients": [userId]])))
+    }
+
+    /// Accepts an incoming request, or sends one.
+    func addFriend(_ userId: Snowflake) async throws {
+        try await send(json("PUT", "/users/@me/relationships/\(userId)", body: [:]))
+    }
+
+    /// Ignores or cancels a request, or unfriends.
+    func removeRelationship(_ userId: Snowflake) async throws {
+        try await send(makeRequest("DELETE", "/users/@me/relationships/\(userId)"))
+    }
+
     func stickerPacks() async throws -> [StickerPack] {
         struct Packs: Decodable { var stickerPacks: LossyArray<StickerPack> }
         let data = try await send(makeRequest("GET", "/sticker-packs", query: [URLQueryItem(name: "locale", value: "en-US")]))

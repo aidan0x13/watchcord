@@ -52,6 +52,15 @@ final class DiscordStore {
     /// Favorites already looked up this session, found or not.
     @ObservationIgnored var resolvingGifPreviews: Set<String> = []
 
+    // People. Presences only exist for users who aren't offline.
+    var presences: [Snowflake: Presence] = [:]
+    var relationships: [Snowflake: RelationshipInfo] = [:]
+    /// The current user's own sessions, one per device.
+    var sessions: [SessionInfo] = []
+    private(set) var currentSessionId: String?
+    @ObservationIgnored var profileCache: [String: UserProfile] = [:]
+    @ObservationIgnored private var presenceRequested: Set<Snowflake> = []
+
     // Status
     private(set) var gatewayState: GatewayClient.State = .idle
     private(set) var audioActive = false
@@ -237,6 +246,7 @@ final class DiscordStore {
         users = [:]; channels = [:]; messages = [:]; readStates = [:]; previews = [:]; nicknames = [:]
         guilds = [:]; guildOrder = []; guildChannels = [:]; mentionCounts = [:]; settingsMutes = [:]; discordMuted = []
         favoriteGifs = nil
+        presences = [:]; relationships = [:]; sessions = []; profileCache = [:]; presenceRequested = []
         try? FileManager.default.removeItem(at: Self.snapshotURL)
     }
 
@@ -347,10 +357,19 @@ final class DiscordStore {
             me = r.user
             users[r.user.id] = r.user
             r.users.forEach { users[$0.id] = $0 }
+            var rels: [Snowflake: RelationshipInfo] = [:]
             for rel in r.relationships {
                 if let u = rel.user { users[u.id] = u }
                 if let n = rel.nickname, !n.isEmpty { nicknames[rel.id] = n }
+                if let info = rel.info { rels[rel.id] = info }
             }
+            relationships = rels
+            var pres: [Snowflake: Presence] = [:]
+            for p in r.presences where p.userId != r.user.id { pres[p.userId] = p.presence.status == "offline" ? nil : p.presence }
+            presences = pres
+            sessions = r.sessions
+            currentSessionId = r.sessionId
+            presenceRequested = []
             var mentions: [Snowflake: Int] = [:]
             for rs in r.readStates where rs.readStateType == nil || rs.readStateType == 0 {
                 if let last = rs.lastMessageId { readStates[rs.id] = last }
@@ -506,7 +525,47 @@ final class DiscordStore {
         case .guildStickers(let s):
             guilds[s.guildId]?.stickers = s.stickers.items
             scheduleSave()
+
+        case .presenceUpdate(let p):
+            applyPresence(p)
+
+        case .membersChunk(let chunk):
+            chunk.presences.forEach(applyPresence)
+
+        case .sessionsReplace(let list):
+            sessions = list
+
+        case .relationshipUpsert(let rel):
+            if let u = rel.user { upsertUser(u) }
+            if let info = rel.info { relationships[rel.id] = info }
+            if let n = rel.nickname, !n.isEmpty { nicknames[rel.id] = n }
+            scheduleSave()
+
+        case .relationshipRemove(let id):
+            relationships[id] = nil
+            nicknames[id] = nil
+            scheduleSave()
         }
+    }
+
+    private func applyPresence(_ p: PresencePayload) {
+        guard p.userId != me?.id else { return }
+        // Only a payload carrying a username is complete enough to trust for profile fields.
+        if let u = p.user, let username = u.username {
+            var user = users[u.id] ?? DiscordUser(id: u.id, username: username)
+            user.username = username
+            user.globalName = u.globalName
+            user.avatar = u.avatar
+            upsertUser(user)
+        }
+        let next = p.presence.status == "offline" ? nil : p.presence
+        if presences[p.userId] != next { presences[p.userId] = next }
+    }
+
+    /// Non-friends' presences aren't pushed; ask a guild we share with them, once per session.
+    func requestPresence(_ userId: Snowflake, guildId: Snowflake) {
+        guard !presenceRequested.contains(userId), gateway?.requestPresences(guildId: guildId, userIds: [userId]) == true else { return }
+        presenceRequested.insert(userId)
     }
 
     private func subscribeIfGuild(_ channelId: Snowflake) {
@@ -879,6 +938,7 @@ final class DiscordStore {
         guildChannels = snap.guildChannels ?? [:]
         mentionCounts = snap.mentionCounts ?? [:]
         discordMuted = snap.discordMuted ?? []
+        relationships = snap.relationships ?? [:]
     }
 
     private func scheduleSave() {
@@ -909,6 +969,7 @@ final class DiscordStore {
         var keepUsers = Set(channels.values.filter { visible.contains($0.id) }.flatMap(\.recipientIds))
         if let me { keepUsers.insert(me.id) }
         previews.values.forEach { keepUsers.insert($0.authorId) }
+        keepUsers.formUnion(relationships.keys)
         return StoreSnapshot(
             me: me,
             users: users.filter { keepUsers.contains($0.key) },
@@ -920,7 +981,8 @@ final class DiscordStore {
             guildOrder: guildOrder,
             guildChannels: guildChannels,
             mentionCounts: mentionCounts,
-            discordMuted: discordMuted
+            discordMuted: discordMuted,
+            relationships: relationships
         )
     }
 }
