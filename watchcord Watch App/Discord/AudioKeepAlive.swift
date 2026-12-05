@@ -28,6 +28,7 @@ final class AudioKeepAlive {
     private var startTask: Task<Void, Never>?
     private var renewTask: Task<Bool, Never>?
     private var renewLoop: Task<Void, Never>?
+    private var deactivation: Task<Void, Never>?
     private var lastActivation: Date?
     private var epoch = 0
 
@@ -93,6 +94,11 @@ final class AudioKeepAlive {
     }
 
     private func activate() async {
+        // A reconnect right after stop() must not be undone by the old deactivation landing late.
+        if let d = deactivation {
+            await d.value
+            if deactivation == d { deactivation = nil }
+        }
         let epoch = self.epoch
         let session = AVAudioSession.sharedInstance()
         do {
@@ -128,7 +134,14 @@ final class AudioKeepAlive {
         observers.removeAll()
         player.stop()
         engine.stop()
-        try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
+        deactivation = Task {
+            _ = await callback(timeout: 6) { done in
+                AVAudioSession.sharedInstance().deactivate(options: .notifyOthersOnDeactivation) { ok, error in
+                    if let error { log.error("deactivate: \(error.localizedDescription)") }
+                    done(ok)
+                }
+            }
+        }
         setRunning(false)
     }
 
