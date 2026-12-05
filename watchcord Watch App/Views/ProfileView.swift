@@ -19,7 +19,6 @@ struct ProfileView: View {
         ScrollView {
             VStack(spacing: 8) {
                 header
-                if let custom = store.presence(userId)?.customStatus { CustomStatusBubble(activity: custom) }
                 actions
                 ForEach(Array((store.presence(userId)?.activities ?? []).filter { !$0.isCustomStatus }.enumerated()), id: \.offset) { _, a in
                     ActivityCard(activity: a)
@@ -68,38 +67,45 @@ struct ProfileView: View {
 
     // MARK: Header
 
+    // Discord's layout: avatar on the left overlapping the banner, status in a thought bubble beside it.
+    private static let bannerHeight: CGFloat = 64
+    private static let avatarSize: CGFloat = 58
+
     private var header: some View {
-        VStack(spacing: 2) {
-            banner
-                .frame(height: 64)
-                .frame(maxWidth: .infinity)
-                .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
-                .overlay(alignment: .bottom) {
-                    if let user {
-                        Avatar(url: user.avatarURL(size: 160), size: 58)
-                            .overlay(Circle().stroke(.black, lineWidth: 3))
-                            .overlay(alignment: .bottomTrailing) {
-                                PresenceDot(status: store.status(userId), size: 16).offset(x: -1, y: -1)
-                            }
-                            .offset(y: 30)
-                    }
+        VStack(alignment: .leading, spacing: 2) {
+            ZStack(alignment: .topLeading) {
+                banner
+                    .frame(maxWidth: .infinity)
+                    .frame(height: Self.bannerHeight)
+                    .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+                if let user {
+                    Avatar(url: user.avatarURL(size: 160), size: Self.avatarSize)
+                        .overlay(Circle().stroke(.black, lineWidth: 3))
+                        .overlay(alignment: .bottomTrailing) {
+                            PresenceDot(status: store.status(userId), size: 16).offset(x: -1, y: -1)
+                        }
+                        .offset(x: 6, y: Self.bannerHeight - Self.avatarSize / 2)
                 }
-                .padding(.bottom, 30)
+                if let custom = store.presence(userId)?.customStatus, custom.state?.isEmpty == false || custom.emoji != nil {
+                    ThoughtBubble(activity: custom)
+                }
+            }
+            .frame(height: Self.bannerHeight + Self.avatarSize / 2 + 2, alignment: .top)
+            // Room for a two-line status bubble rising above the banner.
+            .padding(.top, 10)
 
             if let user {
                 HStack(spacing: 4) {
                     Text(store.name(for: user))
                         .font(.system(size: 18, weight: .bold))
                         .foregroundStyle(.white)
-                        .multilineTextAlignment(.center)
+                        .lineLimit(2)
                     if user.bot == true { BotTag() }
                 }
-                Text("@\(user.username)")
+                Text(([("@" + user.username)] + [profile?.pronouns].compactMap { $0 }).joined(separator: " · "))
                     .font(.footnote)
                     .foregroundStyle(.secondary)
-                if let pronouns = profile?.pronouns {
-                    Text(pronouns).font(.caption2).foregroundStyle(.secondary)
-                }
+                    .lineLimit(2)
                 if let nick = profile?.member?.nick, route.guildId != nil, nick != store.name(for: user) {
                     Text("Server nickname: \(nick)").font(.caption2).foregroundStyle(.secondary)
                 }
@@ -112,9 +118,13 @@ struct ProfileView: View {
                             .accessibilityLabel(b.description)
                     }
                 }
+                .padding(4)
+                .background(.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
                 .padding(.top, 2)
             }
         }
+        .padding(.horizontal, 2)
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     @ViewBuilder private var banner: some View {
@@ -358,21 +368,53 @@ struct BotTag: View {
     }
 }
 
-struct CustomStatusBubble: View {
+/// Custom status drawn as Discord's thought bubble: two shrinking circles trailing up from the avatar.
+/// Lives in the header's top-leading ZStack, so offsets are relative to the banner's corner.
+struct ThoughtBubble: View {
     let activity: Activity
 
+    private static let fill = Color(white: 0.17)
+    private static let stroke = Color.white.opacity(0.14)
+
     var body: some View {
+        ZStack(alignment: .topLeading) {
+            puff(5).offset(x: 57, y: 41)
+            puff(9).offset(x: 62, y: 31)
+            bubble
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.leading, 70)
+                .padding(.trailing, 2)
+                // Grows upward from just above the larger puff.
+                .frame(height: 34, alignment: .bottomLeading)
+        }
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel("Status: \(activity.state ?? activity.emoji?.name ?? "")")
+    }
+
+    private func puff(_ size: CGFloat) -> some View {
+        Circle().fill(Self.fill).overlay(Circle().stroke(Self.stroke, lineWidth: 1)).frame(width: size, height: size)
+    }
+
+    private var bubble: some View {
         HStack(spacing: 4) {
             if let e = activity.emoji {
-                if let url = e.imageURL { RemoteImage(url: url, maxPixel: 40).frame(width: 16, height: 16) }
-                else if let n = e.name { Text(n) }
+                if let url = e.imageURL { RemoteImage(url: url, maxPixel: 40).frame(width: 15, height: 15) }
+                else if let n = e.name { Text(n).font(.system(size: 13)) }
             }
-            if let s = activity.state, !s.isEmpty { Text(s).multilineTextAlignment(.leading) }
+            if let s = activity.state, !s.isEmpty {
+                Text(s)
+                    .font(.system(size: 12, weight: .medium))
+                    .foregroundStyle(.white)
+                    .lineLimit(2)
+                    .minimumScaleFactor(0.85)
+            }
         }
-        .font(.system(size: 13))
-        .padding(.horizontal, 10)
+        .padding(.horizontal, 9)
         .padding(.vertical, 6)
-        .background(Color.bubbleGray, in: Capsule())
+        .background(Self.fill, in: RoundedRectangle(cornerRadius: 13, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 13, style: .continuous).stroke(Self.stroke, lineWidth: 1))
+        .shadow(color: .black.opacity(0.35), radius: 4, y: 2)
     }
 }
 

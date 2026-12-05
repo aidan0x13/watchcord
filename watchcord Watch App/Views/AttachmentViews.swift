@@ -353,6 +353,10 @@ struct ImageViewer: View {
         RemoteImage(url: url, maxPixel: 800)
             .scaleEffect(zoom)
             .offset(offset)
+            // An explicit full-size frame centers the image (and its spinner) in the visible area.
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .background(Color.black.ignoresSafeArea())
+            .contentShape(Rectangle())
             .gesture(
                 DragGesture()
                     .onChanged { v in offset = CGSize(width: dragStart.width + v.translation.width, height: dragStart.height + v.translation.height) }
@@ -360,8 +364,8 @@ struct ImageViewer: View {
             )
             .onTapGesture(count: 2) { withAnimation { zoom = 1; offset = .zero; dragStart = .zero } }
             .focusable()
+            .focusEffectDisabled()
             .digitalCrownRotation($zoom, from: 1, through: 5, by: 0.1, sensitivity: .medium, isContinuous: false, isHapticFeedbackEnabled: true)
-            .ignoresSafeArea()
     }
 }
 

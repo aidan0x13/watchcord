@@ -14,6 +14,8 @@ struct ConversationView: View {
     /// Bumped to rebuild the composer if its text input gets wedged.
     @State private var composerEpoch = 0
     @Environment(\.scenePhase) private var scenePhase
+    @GestureState(resetTransaction: Transaction(animation: .spring(duration: 0.35, bounce: 0.15)))
+    private var timeDrag: CGFloat = 0
 
     private var channel: DiscordChannel? { store.channel(channelId) }
     private var list: [Message] { store.messages[channelId] ?? [] }
@@ -63,6 +65,17 @@ struct ConversationView: View {
         }
         .defaultScrollAnchor(.bottom)
         .defaultScrollAnchor(.bottom, for: .sizeChanges)
+        .environment(\.timeReveal, timeDrag)
+        // Swipe and hold left to see when each message was sent, like Messages.
+        .simultaneousGesture(
+            DragGesture(minimumDistance: 12)
+                .updating($timeDrag) { value, state, _ in
+                    let dx = -value.translation.width
+                    // Only claim mostly-horizontal drags so vertical scrolling stays untouched.
+                    guard state > 0 || dx > abs(value.translation.height) * 1.3 else { return }
+                    state = TimeReveal.offset(forDrag: dx)
+                }
+        )
         .sheet(isPresented: $showAttach, onDismiss: resetComposer) {
             AttachSheet(
                 channelId: channelId,
@@ -84,11 +97,14 @@ struct ConversationView: View {
             if let route = infoRoute, let channel {
                 ToolbarItem(placement: .topBarTrailing) {
                     NavigationLink(value: route) {
-                        Avatar(url: store.avatarURL(for: channel), group: channel.isGroup, size: 32)
+                        Avatar(url: store.avatarURL(for: channel), group: channel.isGroup, size: 34)
                             .overlay(alignment: .bottomTrailing) {
                                 if let other = store.dmRecipient(channel) { PresenceDot(status: store.status(other), size: 10) }
                             }
+                            .contentShape(Circle())
                     }
+                    // An explicit style keeps the toolbar from wrapping the avatar in a glass circle.
+                    .buttonStyle(.plain)
                     .accessibilityLabel(channel.isGroup ? "Group info" : "View profile")
                 }
             }

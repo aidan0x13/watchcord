@@ -61,12 +61,39 @@ struct StatusDot: View {
     }
 
     var body: some View {
-        Image(systemName: "gearshape.fill")
-            .overlay(alignment: .bottomTrailing) {
-                Circle().fill(color).frame(width: 7, height: 7)
-                    .overlay(Circle().stroke(.black, lineWidth: 1.5))
-            }
+        BadgedIcon(systemName: "gearshape.fill", badge: color, corner: .bottomTrailing)
             .accessibilityLabel("Settings, \(status.label)")
+    }
+}
+
+/// A toolbar glyph with a status dot cut into its corner. The dot stays inside the frame so the
+/// glass button can't clip it, and the cutout keeps it from sitting on top of the glyph's lines.
+struct BadgedIcon: View {
+    let systemName: String
+    let badge: Color?
+    var corner: Alignment = .bottomTrailing
+
+    private let size: CGFloat = 24
+    private let dot: CGFloat = 7
+    private let gap: CGFloat = 1.5
+
+    var body: some View {
+        Image(systemName: systemName)
+            .font(.system(size: 15, weight: .semibold))
+            .frame(width: size, height: size)
+            .mask {
+                Rectangle()
+                    .overlay(alignment: corner) {
+                        if badge != nil {
+                            Circle().frame(width: dot + gap * 2, height: dot + gap * 2).blendMode(.destinationOut)
+                        }
+                    }
+                    .compositingGroup()
+            }
+            .overlay(alignment: corner) {
+                if let badge { Circle().fill(badge).frame(width: dot, height: dot).padding(gap) }
+            }
+            .compositingGroup()
     }
 }
 

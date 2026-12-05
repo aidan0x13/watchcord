@@ -10,8 +10,24 @@ extension Color {
     }
 }
 
+extension EnvironmentValues {
+    /// How far the conversation is dragged left to reveal send times, 0...TimeReveal.width.
+    @Entry var timeReveal: CGFloat = 0
+}
+
+enum TimeReveal {
+    static let width: CGFloat = 50
+
+    /// Follows the finger, easing off as it reaches full width.
+    static func offset(forDrag dx: CGFloat) -> CGFloat {
+        guard dx > 0 else { return 0 }
+        return width * (1 - exp(-dx / (width * 1.2)))
+    }
+}
+
 struct MessageRow: View {
     @Environment(DiscordStore.self) private var store
+    @Environment(\.timeReveal) private var timeReveal
     let message: Message
     let previous: Message?
     let isGroup: Bool
@@ -41,8 +57,28 @@ struct MessageRow: View {
                 SystemMessageView(message: message)
             } else {
                 bubbleStack
+                    .offset(x: -timeReveal)
+                    .overlay(alignment: .trailing) {
+                        if timeReveal > 0 {
+                            Text(sentTime)
+                                .font(.system(size: 10, weight: .medium))
+                                .monospacedDigit()
+                                .foregroundStyle(.secondary)
+                                .fixedSize()
+                                .offset(x: TimeReveal.width - timeReveal)
+                                .opacity(Double(timeReveal / TimeReveal.width))
+                        }
+                    }
                     .padding(.top, startsGroup && !showTimeHeader ? 4 : 0)
             }
+        }
+    }
+
+    private var sentTime: String {
+        switch message.sendState {
+        case .pending: "Sending"
+        case .failed: "Failed"
+        case .sent: message.date.formatted(date: .omitted, time: .shortened)
         }
     }
 

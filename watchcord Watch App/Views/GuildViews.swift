@@ -177,14 +177,7 @@ struct ServersButton: View {
 
     var body: some View {
         let mentions = store.guildBadges.values.reduce(0) { $0 + $1.mentions }
-        Image(systemName: "square.grid.2x2.fill")
-            .overlay(alignment: .topTrailing) {
-                if mentions > 0 {
-                    Circle().fill(.red).frame(width: 7, height: 7)
-                        .overlay(Circle().stroke(.black, lineWidth: 1.5))
-                        .offset(x: 2, y: -2)
-                }
-            }
+        BadgedIcon(systemName: "square.grid.2x2.fill", badge: mentions > 0 ? .red : nil, corner: .topTrailing)
             .accessibilityLabel(mentions > 0 ? "Servers, \(mentions) mentions" : "Servers")
     }
 }
