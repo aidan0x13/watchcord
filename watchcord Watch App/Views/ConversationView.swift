@@ -11,6 +11,9 @@ struct ConversationView: View {
     @State private var photo: PhotosPickerItem?
     @State private var sendingPhoto = false
     @State private var showAttach = false
+    /// Bumped to rebuild the composer if its text input gets wedged.
+    @State private var composerEpoch = 0
+    @Environment(\.scenePhase) private var scenePhase
 
     private var channel: DiscordChannel? { store.channel(channelId) }
     private var list: [Message] { store.messages[channelId] ?? [] }
@@ -21,28 +24,31 @@ struct ConversationView: View {
 
     var body: some View {
         ScrollView {
-            LazyVStack(spacing: 4) {
-                if store.messages[channelId] != nil && store.hasMore[channelId] != false {
-                    ProgressView()
-                        .frame(maxWidth: .infinity)
-                        .task { await store.loadOlder(channelId) }
-                } else if store.messages[channelId] == nil {
-                    ProgressView().frame(maxWidth: .infinity).padding(.top, 20)
-                } else {
-                    beginning
+            VStack(spacing: 4) {
+                LazyVStack(spacing: 4) {
+                    if store.messages[channelId] != nil && store.hasMore[channelId] != false {
+                        ProgressView()
+                            .frame(maxWidth: .infinity)
+                            .task { await store.loadOlder(channelId) }
+                    } else if store.messages[channelId] == nil {
+                        ProgressView().frame(maxWidth: .infinity).padding(.top, 20)
+                    } else {
+                        beginning
+                    }
+
+                    ForEach(Array(list.enumerated()), id: \.element.id) { idx, msg in
+                        let prev = idx > 0 ? list[idx - 1] : nil
+                        MessageRow(
+                            message: msg,
+                            previous: prev,
+                            isGroup: channel?.showsAuthors ?? false,
+                            onLongPress: { actionTarget = msg }
+                        )
+                        .id(msg.id)
+                    }
                 }
 
-                ForEach(Array(list.enumerated()), id: \.element.id) { idx, msg in
-                    let prev = idx > 0 ? list[idx - 1] : nil
-                    MessageRow(
-                        message: msg,
-                        previous: prev,
-                        isGroup: channel?.showsAuthors ?? false,
-                        onLongPress: { actionTarget = msg }
-                    )
-                    .id(msg.id)
-                }
-
+                // Outside the lazy stack so new messages can't recycle it mid-input.
                 typingIndicator
                 ComposerBar(
                     channelId: channelId,
@@ -51,13 +57,13 @@ struct ConversationView: View {
                     onSend: send,
                     onAttach: { showAttach = true }
                 )
-                .id("composer")
+                .id(composerEpoch)
             }
             .padding(.horizontal, 2)
         }
         .defaultScrollAnchor(.bottom)
         .defaultScrollAnchor(.bottom, for: .sizeChanges)
-        .sheet(isPresented: $showAttach) {
+        .sheet(isPresented: $showAttach, onDismiss: resetComposer) {
             AttachSheet(
                 channelId: channelId,
                 photo: $photo,
@@ -75,8 +81,11 @@ struct ConversationView: View {
         .navigationBarTitleDisplayMode(.inline)
         .onAppear { store.open(channelId) }
         .onDisappear { store.close(channelId) }
-        .sheet(item: $actionTarget) { msg in
+        .sheet(item: $actionTarget, onDismiss: resetComposer) { msg in
             MessageActionsView(message: msg, onReply: { replyTo = msg })
+        }
+        .onChange(of: scenePhase) { _, phase in
+            if phase == .active { resetComposer() }
         }
         .onChange(of: photo) { _, item in
             guard let item else { return }
@@ -120,6 +129,8 @@ struct ConversationView: View {
             .padding(.leading, 4)
         }
     }
+
+    private func resetComposer() { composerEpoch += 1 }
 
     private func send(_ text: String) {
         guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }

@@ -544,6 +544,8 @@ nonisolated enum GatewayEvent: Sendable {
 nonisolated struct MessagePreview: Codable, Hashable, Sendable {
     var authorId: Snowflake
     var text: String
+    /// Nil in snapshots from older builds.
+    var messageId: Snowflake?
 }
 
 nonisolated struct StoreSnapshot: Codable, Sendable {

@@ -3,6 +3,7 @@ import SwiftUI
 struct SettingsView: View {
     @Environment(DiscordStore.self) private var store
     @State private var confirmSignOut = false
+    @State private var confirmQuit = false
 
     var body: some View {
         @Bindable var store = store
@@ -38,12 +39,21 @@ struct SettingsView: View {
             }
 
             Section {
+                Button("Quit App") { confirmQuit = true }
+            } footer: {
+                Text("Fully closes Watchcord, including the background connection. Use it if something gets stuck.")
+            }
+
+            Section {
                 Button("Sign Out", role: .destructive) { confirmSignOut = true }
             }
         }
         .navigationTitle("Settings")
         .confirmationDialog("Sign out of Discord on this watch?", isPresented: $confirmSignOut) {
             Button("Sign Out", role: .destructive) { store.signOut() }
+        }
+        .confirmationDialog("Quit Watchcord?", isPresented: $confirmQuit) {
+            Button("Quit", role: .destructive) { store.quit() }
         }
     }
 

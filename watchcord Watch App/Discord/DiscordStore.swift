@@ -144,7 +144,13 @@ final class DiscordStore {
         isForeground = active
         guard token != nil else { return }
         if active {
-            if gateway != nil { recoverNetwork(force: true) } else { connect() }
+            if gateway != nil {
+                recoverNetwork(force: true)
+                // The socket takes a while to come back after a long sleep; don't show stale chats meanwhile.
+                if gatewayState != .connected { Task { await refreshFromREST() } }
+            } else {
+                connect()
+            }
             if let id = activeChannelId { Task { await refreshMessages(id) } }
         } else if !stayLiveInBackground {
             disconnect()
@@ -284,15 +290,30 @@ final class DiscordStore {
             ch.recipients?.forEach { users[$0.id] = $0 }
             ch.recipients = nil
             let old = channels[ch.id]
+            // A list fetched just before a gateway message mustn't roll the channel back.
+            if let o = old?.lastMessageId, ch.lastMessageId.map({ SnowflakeUtil.less($0, o) }) ?? true { ch.lastMessageId = o }
             if readStates[ch.id] == nil, let last = ch.lastMessageId, old == nil { readStates[ch.id] = last }
-            if fromPoll, let last = ch.lastMessageId, last != old?.lastMessageId, old != nil, ch.id != activeChannelId,
-               !mutedChannels.contains(ch.id) {
-                previews[ch.id] = nil
-                buzz(.notification)
+            if let last = ch.lastMessageId {
+                if let p = previews[ch.id], p.messageId.map({ SnowflakeUtil.less($0, last) }) ?? true { previews[ch.id] = nil }
+                if fromPoll, last != old?.lastMessageId, old != nil, ch.id != activeChannelId, !mutedChannels.contains(ch.id) {
+                    buzz(.notification)
+                }
             }
             channels[ch.id] = ch
         }
-        if fromPoll { fetchMissingPreviews() }
+        dropStaleMessageCaches()
+        fetchMissingPreviews()
+    }
+
+    /// Chats that fell behind while disconnected reload on open instead of showing a gap.
+    private func dropStaleMessageCaches() {
+        for (id, list) in messages where id != activeChannelId {
+            guard !list.contains(where: { $0.sendState != .sent }), let last = channel(id)?.lastMessageId else { continue }
+            let newest = list.last(where: { $0.sendState == .sent })?.id ?? "0"
+            guard SnowflakeUtil.less(newest, last) else { continue }
+            messages[id] = nil
+            hasMore[id] = nil
+        }
     }
 
     private func pollChannel(_ id: Snowflake) async {
@@ -301,6 +322,11 @@ final class DiscordStore {
         var current = messages[id] ?? []
         let freshIds = Set(fresh.map(\.id))
         let oldest = fresh.first?.id ?? "0"
+        // No overlap means more was missed than one page covers; start over from the latest page.
+        if !fresh.isEmpty, !current.contains(where: { $0.sendState == .sent && freshIds.contains($0.id) }) {
+            current.removeAll { $0.sendState == .sent }
+            hasMore[id] = latest.count == 30
+        }
         // Drop sent messages inside the fetched window that the server no longer has.
         current.removeAll { $0.sendState == .sent && !SnowflakeUtil.less($0.id, oldest) && !freshIds.contains($0.id) }
         for msg in fresh {
@@ -331,10 +357,13 @@ final class DiscordStore {
                 if let n = rs.mentionCount, n > 0 { mentions[rs.id] = n }
             }
             mentionCounts = mentions
+            // READY lists every open DM, so anything else was closed while we were away.
+            let open = Set(r.privateChannels.map(\.id))
+            channels = channels.filter { open.contains($0.key) || $0.key == activeChannelId }
             mergeChannels(r.privateChannels, fromPoll: false)
             applyReadyGuilds(r)
+            dropStaleMessageCaches()
             scheduleSave()
-            fetchMissingPreviews()
             subscribedGuilds = []
             if let id = activeChannelId {
                 subscribeIfGuild(id)
@@ -342,6 +371,8 @@ final class DiscordStore {
             }
 
         case .resumed:
+            dropStaleMessageCaches()
+            fetchMissingPreviews()
             subscribedGuilds = []
             if let id = activeChannelId {
                 subscribeIfGuild(id)
@@ -509,7 +540,7 @@ final class DiscordStore {
             guildChannels[channelId]?.lastMessageId = msg.id
         } else {
             channels[channelId]?.lastMessageId = msg.id
-            previews[channelId] = MessagePreview(authorId: msg.author.id, text: Self.previewText(msg))
+            setPreview(msg)
         }
 
         if msg.author.id == me?.id {
@@ -566,7 +597,7 @@ final class DiscordStore {
             list.forEach { users[$0.author.id] = $0.author }
             messages[channelId] = list.reversed()
             hasMore[channelId] = list.count == 50
-            if let latest = list.first { previews[channelId] = MessagePreview(authorId: latest.author.id, text: Self.previewText(latest)) }
+            if let latest = list.first { setPreview(latest) }
             scheduleAck(channelId)
         } catch {
             lastError = error.localizedDescription
@@ -728,10 +759,16 @@ final class DiscordStore {
                 defer { previewFetchInFlight.remove(ch.id) }
                 guard let msg = try? await api.messages(ch.id, limit: 1).first else { continue }
                 users[msg.author.id] = msg.author
-                previews[ch.id] = MessagePreview(authorId: msg.author.id, text: Self.previewText(msg))
+                setPreview(msg)
             }
             scheduleSave()
         }
+    }
+
+    /// A slow fetch never replaces a newer preview.
+    private func setPreview(_ msg: Message) {
+        if let cur = previews[msg.channelId]?.messageId, SnowflakeUtil.less(msg.id, cur) { return }
+        previews[msg.channelId] = MessagePreview(authorId: msg.author.id, text: Self.previewText(msg), messageId: msg.id)
     }
 
     static func previewText(_ m: Message) -> String {
@@ -761,7 +798,8 @@ final class DiscordStore {
 
     func isUnread(_ ch: DiscordChannel) -> Bool {
         guard let last = ch.lastMessageId else { return false }
-        if previews[ch.id]?.authorId == me?.id { return false }
+        // Only trust "I sent the last message" when the preview is of that message.
+        if let p = previews[ch.id], p.messageId == last, p.authorId == me?.id { return false }
         guard let read = readStates[ch.id] else { return false }
         return SnowflakeUtil.less(read, last)
     }
@@ -848,27 +886,41 @@ final class DiscordStore {
         saveTask = Task {
             try? await Task.sleep(for: .seconds(2))
             guard !Task.isCancelled else { return }
-            let visible = Set(sortedChannels.prefix(60).map(\.id))
-            var keepUsers = Set(channels.values.filter { visible.contains($0.id) }.flatMap(\.recipientIds))
-            if let me { keepUsers.insert(me.id) }
-            previews.values.forEach { keepUsers.insert($0.authorId) }
-            let snap = StoreSnapshot(
-                me: me,
-                users: users.filter { keepUsers.contains($0.key) },
-                channels: channels.filter { visible.contains($0.key) },
-                readStates: readStates.filter { visible.contains($0.key) || guildChannels[$0.key] != nil },
-                previews: previews.filter { visible.contains($0.key) },
-                nicknames: nicknames,
-                guilds: guilds,
-                guildOrder: guildOrder,
-                guildChannels: guildChannels,
-                mentionCounts: mentionCounts,
-                discordMuted: discordMuted
-            )
+            let snap = makeSnapshot()
             let url = Self.snapshotURL
             Task.detached(priority: .utility) {
                 if let data = try? JSONEncoder().encode(snap) { try? data.write(to: url, options: .atomic) }
             }
         }
+    }
+
+    /// Escape hatch for when the system won't let the app be force quit.
+    func quit() -> Never {
+        saveTask?.cancel()
+        disconnect()
+        if token != nil, let data = try? JSONEncoder().encode(makeSnapshot()) {
+            try? data.write(to: Self.snapshotURL, options: .atomic)
+        }
+        exit(0)
+    }
+
+    private func makeSnapshot() -> StoreSnapshot {
+        let visible = Set(sortedChannels.prefix(60).map(\.id))
+        var keepUsers = Set(channels.values.filter { visible.contains($0.id) }.flatMap(\.recipientIds))
+        if let me { keepUsers.insert(me.id) }
+        previews.values.forEach { keepUsers.insert($0.authorId) }
+        return StoreSnapshot(
+            me: me,
+            users: users.filter { keepUsers.contains($0.key) },
+            channels: channels.filter { visible.contains($0.key) },
+            readStates: readStates.filter { visible.contains($0.key) || guildChannels[$0.key] != nil },
+            previews: previews.filter { visible.contains($0.key) },
+            nicknames: nicknames,
+            guilds: guilds,
+            guildOrder: guildOrder,
+            guildChannels: guildChannels,
+            mentionCounts: mentionCounts,
+            discordMuted: discordMuted
+        )
     }
 }
