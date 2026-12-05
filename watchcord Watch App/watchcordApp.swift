@@ -9,9 +9,17 @@ import SwiftUI
 
 @main
 struct watchcord_Watch_AppApp: App {
+    @State private var store = DiscordStore()
+    @Environment(\.scenePhase) private var scenePhase
+
     var body: some Scene {
         WindowGroup {
-            ContentView()
+            RootView()
+                .environment(store)
+                .task { store.start() }
+        }
+        .onChange(of: scenePhase) { _, phase in
+            store.scenePhaseChanged(active: phase == .active)
         }
     }
 }

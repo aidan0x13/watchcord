@@ -8,6 +8,7 @@
 
 /* Begin PBXBuildFile section */
 		5D4D02B73082DA7200F08402 /* watchcord Watch App.app in Embed Watch Content */ = {isa = PBXBuildFile; fileRef = 5D4D02B63082DA7200F08402 /* watchcord Watch App.app */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
+		5D4D02D13082DA7300F08402 /* libwebp in Frameworks */ = {isa = PBXBuildFile; productRef = 5D4D02D23082DA7300F08402 /* libwebp */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -59,6 +60,7 @@
 		5D4D02B33082DA7200F08402 /* Frameworks */ = {
 			isa = PBXFrameworksBuildPhase;
 			files = (
+				5D4D02D13082DA7300F08402 /* libwebp in Frameworks */,
 			);
 		};
 /* End PBXFrameworksBuildPhase section */
@@ -121,6 +123,9 @@
 				5D4D02BA3082DA7200F08402 /* watchcord Watch App */,
 			);
 			name = "watchcord Watch App";
+			packageProductDependencies = (
+				5D4D02D23082DA7300F08402 /* libwebp */,
+			);
 			productName = "watchcord Watch App";
 			productReference = 5D4D02B63082DA7200F08402 /* watchcord Watch App.app */;
 			productType = "com.apple.product-type.application";
@@ -152,6 +157,9 @@
 			);
 			mainGroup = 5D4D02A03082DA7200F08402;
 			minimizedProjectReferenceProxies = 1;
+			packageReferences = (
+				5D4D02D33082DA7300F08402 /* XCRemoteSwiftPackageReference "libwebp-Xcode" */,
+			);
 			preferredProjectObjectVersion = 77;
 			productRefGroup = 5D4D02AA3082DA7200F08402 /* Products */;
 			projectDirPath = "";
@@ -324,7 +332,9 @@
 				DEVELOPMENT_TEAM = KWPLDAY8SD;
 				ENABLE_PREVIEWS = YES;
 				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = Config/WatchInfo.plist;
 				INFOPLIST_KEY_CFBundleDisplayName = watchcord;
+				INFOPLIST_KEY_NSMicrophoneUsageDescription = "watchcord keeps a silent audio session open so watchOS allows a live connection to Discord. Nothing is recorded.";
 				INFOPLIST_KEY_UISupportedInterfaceOrientations = "UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown";
 				INFOPLIST_KEY_WKCompanionAppBundleIdentifier = com.aide.watchcord;
 				LD_RUNPATH_SEARCH_PATHS = (
@@ -357,7 +367,9 @@
 				DEVELOPMENT_TEAM = KWPLDAY8SD;
 				ENABLE_PREVIEWS = YES;
 				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = Config/WatchInfo.plist;
 				INFOPLIST_KEY_CFBundleDisplayName = watchcord;
+				INFOPLIST_KEY_NSMicrophoneUsageDescription = "watchcord keeps a silent audio session open so watchOS allows a live connection to Discord. Nothing is recorded.";
 				INFOPLIST_KEY_UISupportedInterfaceOrientations = "UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown";
 				INFOPLIST_KEY_WKCompanionAppBundleIdentifier = com.aide.watchcord;
 				LD_RUNPATH_SEARCH_PATHS = (
@@ -480,6 +492,25 @@
 			defaultConfigurationName = Release;
 		};
 /* End XCConfigurationList section */
+
+/* Begin XCRemoteSwiftPackageReference section */
+		5D4D02D33082DA7300F08402 /* XCRemoteSwiftPackageReference "libwebp-Xcode" */ = {
+			isa = XCRemoteSwiftPackageReference;
+			repositoryURL = "https://github.com/SDWebImage/libwebp-Xcode";
+			requirement = {
+				kind = upToNextMajorVersion;
+				minimumVersion = 1.5.0;
+			};
+		};
+/* End XCRemoteSwiftPackageReference section */
+
+/* Begin XCSwiftPackageProductDependency section */
+		5D4D02D23082DA7300F08402 /* libwebp */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = 5D4D02D33082DA7300F08402 /* XCRemoteSwiftPackageReference "libwebp-Xcode" */;
+			productName = libwebp;
+		};
+/* End XCSwiftPackageProductDependency section */
 	};
 	rootObject = 5D4D02A13082DA7200F08402 /* Project object */;
 	validationLevel = 1;
